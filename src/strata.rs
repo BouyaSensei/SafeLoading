@@ -27,6 +27,24 @@ pub fn ready_instance(url: &str) -> Result<Option<Value>, String> {
     }))
 }
 
+/// L'API OpenAI declare-t-elle le modele vraiment servi ?
+/// /api/native peut dire ready alors que le proxy repond encore
+/// "This model is not ready" : on exige status.value == "loaded" sur /v1/models.
+pub fn serving(url: &str, model: &str) -> bool {
+    if let Ok(v) = get_json(&format!("{url}/v1/models"), 10) {
+        if let Some(l) = v.get("data").and_then(Value::as_array) {
+            return l.iter().any(|m| {
+                m.get("id").and_then(Value::as_str) == Some(model)
+                    && m.get("status").and_then(Value::as_str)
+                        .or_else(|| m.get("status").and_then(Value::as_object)
+                            .and_then(|o| o.get("value")).and_then(Value::as_str))
+                        == Some("loaded")
+            });
+        }
+    }
+    false
+}
+
 /// Requêtes encore actives : l'app refuse un dechargement pendant une requête.
 pub fn active_requests(url: &str) -> Result<Vec<Value>, String> {
     let st = get_json(&format!("{url}/api/serving"), 10)?;
@@ -57,7 +75,7 @@ pub fn unload(url: &str, instance_id: &str) -> Result<(), String> {
 /// recharger = un demarrage complet. On suit jusqu'a ready.
 pub fn load(url: &str, model: &str, max_s: u64) -> Result<Value, String> {
     if let Ok(Some(ins)) = ready_instance(url) {
-        if ins.get("model").and_then(Value::as_str) == Some(model) {
+        if ins.get("model").and_then(Value::as_str) == Some(model) && serving(url, model) {
             return Ok(ins);
         }
     }
@@ -67,7 +85,9 @@ pub fn load(url: &str, model: &str, max_s: u64) -> Result<Value, String> {
     loop {
         std::thread::sleep(Duration::from_secs(3));
         if let Ok(Some(ins)) = ready_instance(url) {
-            if ins.get("model").and_then(Value::as_str) == Some(model) {
+            if ins.get("model").and_then(Value::as_str) == Some(model)
+                && serving(url, model)
+            {
                 return Ok(ins);
             }
         }
