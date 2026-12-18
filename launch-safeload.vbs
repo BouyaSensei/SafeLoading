@@ -1,5 +1,6 @@
-' Lance SafeLoad sans fenetre de console. Double-clic = démon caché.
+' SafeLoad — lanceur sans fenêtre
+' Double-clic = démon caché en arrière-plan.
+' WindowStyle 0 = caché, True = ne pas attendre.
 Set sh = CreateObject("WScript.Shell")
-dir = "E:\Outils\SafeLoad2"
-sh.CurrentDirectory = dir
-sh.Run """" & dir & "\safeload.exe"" serve", 0, False
+sh.CurrentDirectory = "E:\Outils\SafeLoad2"
+sh.Run "safeload.exe serve", 0, False
