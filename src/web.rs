@@ -83,6 +83,7 @@ h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim)
 <div style="margin-top:12px;display:flex;gap:8px">
 <button class="primary" id="bA">Acquire — images</button>
 <button id="bR">Release — texte</button>
+<button class="danger" id="bK" title="Tue ComfyUI de force puis rend la GPU à Strata">⚠ Coupe ComfyUI</button>
 <button class="danger" id="bS">Arrêter</button>
 </div></div>
 
@@ -116,6 +117,7 @@ async function post(p){
 $('bA').onclick=async e=>{e.target.disabled=true;await post('/api/acquire');refresh();};
 $('bR').onclick=async e=>{e.target.disabled=true;await post('/api/release');refresh();};
 $('bS').onclick=async e=>{if(!confirm('Arrêter SafeLoad ? (la GPU sera rendue à Strata)'))return;e.target.disabled=true;await post('/api/release');await post('/api/stop');};
+$('bK').onclick=async e=>{if(!confirm('Couper ComfyUI de force ? La GPU sera rendue à Strata juste après.'))return;e.target.disabled=true;const r=await post('/api/panic');await refresh();e.target.disabled=false;e.target.textContent=r.ok?'⚠ Coupe ComfyUI':'⚠ Échec — réessayer';};
 
 function stepHtml(s){
   const mark={pending:'○',running:'',done:'✓',failed:'✕',skipped:'—'}[s.state]||'';

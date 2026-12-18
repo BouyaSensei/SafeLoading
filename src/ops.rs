@@ -163,6 +163,29 @@ pub fn acquire(cfg: &Config) -> Value {
     json!({ "ok": true, "code": 1, "phase": "comfy_green", "lights": {"strata": "red", "comfyui": "green"} })
 }
 
+/// Urgence : tue ComfyUI immediatement (TerminateProcess), puis rend la GPU a Strata.
+pub fn panic_stop(cfg: &Config) -> Value {
+    let st = state::store();
+    let snap = st.snapshot();
+    let pid = comfy::pid_on_port(cfg.comfy_port).or(snap.comfy_pid);
+    if pid.is_none() && !comfy::alive(&cfg.comfy_url) {
+        return json!({ "ok": true, "msg": "ComfyUI ne tournait pas" });
+    }
+    match comfy::stop(cfg.comfy_port) {
+        Ok(()) => {
+            st.event("panic_kill", &format!("bouton d'urgence : ComfyUI {pid:?} tue de force"));
+            st.apply(|s| s.comfy_pid = None);
+            // Puis rendu normal de la GPU a Strata (le release re-verifie, skip si deja tue).
+            let v = release(cfg);
+            json!({ "ok": true, "killed": pid, "release": v })
+        }
+        Err(e) => {
+            st.event("panic_kill_failed", &e);
+            json!({ "ok": false, "error": e })
+        }
+    }
+}
+
 /// Release : rendre la GPU a Strata.
 pub fn release(cfg: &Config) -> Value {
     let st = state::store();

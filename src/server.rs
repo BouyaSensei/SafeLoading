@@ -60,6 +60,10 @@ fn route(method: &str, path: &str, _body: Value, cfg: &Config) -> (u16, &'static
             let v = ops::release(cfg);
             (if v["ok"].as_bool().unwrap_or(false) { 200 } else { 500 }, "application/json", v)
         }
+        ("POST", "/api/panic") => {
+            let v = ops::panic_stop(cfg);
+            (if v["ok"].as_bool().unwrap_or(false) { 200 } else { 500 }, "application/json", v)
+        }
         ("POST", "/api/stop") => {
             state::store().event("daemon_stop", "arrêt demandé depuis l'interface");
             daemon::request_stop(cfg);
