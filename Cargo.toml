@@ -1,6 +1,6 @@
 [package]
 name = "safeload"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 description = "SafeLoad : partage la GPU entre Strata et ComfyUI, avec feux rouge/vert, journal d'etapes et interface web"
 
