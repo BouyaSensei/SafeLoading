@@ -8,7 +8,7 @@
 pub const PAGE: &str = r#"<!doctype html>
 <html lang="fr" data-theme="dark"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SafeLoad — GPU Strata / ComfyUI</title>
+<title>SafeLoading — GPU Strata / ComfyUI</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%2326a97a'/%3E%3C/svg%3E">
 <style>
 :root{
