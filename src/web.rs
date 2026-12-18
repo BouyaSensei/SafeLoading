@@ -88,6 +88,11 @@ h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim)
 
 <div class="card"><h2>Mesures</h2><div class="metrics" id="m"></div>
 <div class="bar"><i id="barS" style="width:0"></i></div>
+<canvas id="chart" width="940" height="120" style="width:100%;height:120px;margin-top:10px"></canvas>
+<div style="display:flex;gap:14px;font-size:12px;color:var(--dim);margin-top:4px">
+<span><i style="display:inline-block;width:10px;height:3px;background:var(--blue);vertical-align:middle"></i> VRAM utilisée</span>
+<span><i style="display:inline-block;width:10px;height:3px;background:var(--green);vertical-align:middle"></i> Charge GPU</span>
+<span id="chartnote" style="margin-left:auto"></span></div>
 <small style="color:var(--dim)" id="who">—</small></div>
 </div>
 
@@ -120,6 +125,28 @@ function stepHtml(s){
     <span class="d">${dur}</span></li>`;
 }
 
+// Historique des mesures pour la courbe (cote client, 120 echantillons).
+const hist={vram:[],util:[]};
+const HIST_MAX=120;
+function drawChart(){
+  const c=$('chart'),x=c.getContext('2d');
+  const w=c.width,h=c.height;
+  x.clearRect(0,0,w,h);
+  // grille
+  x.strokeStyle='#262d38';x.lineWidth=1;x.beginPath();
+  for(let i=1;i<4;i++){const y=h*i/4;x.moveTo(0,y);x.lineTo(w,y);}x.stroke();
+  const line=(arr,color)=>{
+    if(arr.length<2)return;
+    x.strokeStyle=color;x.lineWidth=2;x.beginPath();
+    arr.forEach((v,i)=>{
+      const px=i/(HIST_MAX-1)*w, py=h-1-Math.max(0,Math.min(100,v))/100*(h-6);
+      i?x.lineTo(px,py):x.moveTo(px,py);});
+    x.stroke();
+  };
+  line(hist.vram,'#58a6ff');
+  line(hist.util,'#3fb950');
+}
+
 async function refresh(){
   let d;
   try{ d=await (await fetch('/api/state')).json(); }catch(e){ return; }
@@ -139,6 +166,13 @@ async function refresh(){
     <div><small>Temp</small><b>${g.temp_c}</b> °C</div>
     <div><small>Puissance</small><b>${g.power_w}</b> W</div>
     <div><small>RAM libre</small><b>${(d.ram.free_mib/1024).toFixed(1)}</b> Go</div>`:'';
+  if(g){
+    hist.vram.push(g.used_mib/g.total_mib*100);
+    hist.util.push(g.util_pct);
+    while(hist.vram.length>HIST_MAX){hist.vram.shift();hist.util.shift();}
+    $('chartnote').textContent=hist.vram.length<2?'collecte…':'100 % = total · '+hist.vram.length+' relevés';
+  }
+  drawChart();
   $('barS').style.width=g?(g.used_mib/g.total_mib*100)+'%':'0';
   $('who').textContent=d.busy?'une opération est en cours':'inactif';
 
