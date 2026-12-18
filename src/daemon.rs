@@ -10,6 +10,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 const DETACHED: u32 = 0x0000_0008 | 0x0200_0000 | 0x0100_0000;
+const NO_WINDOW: u32 = 0x0800_0000; // CREATE_NO_WINDOW
 
 fn stop_flag(cfg: &Config) -> PathBuf {
     cfg.state_file.with_extension("stop")
@@ -110,7 +111,7 @@ fn spawn(cfg: &Config) -> std::io::Result<std::process::Child> {
         .current_dir(cfg.state_file.parent().unwrap_or(std::path::Path::new(".")))
         .stdout(std::process::Stdio::from(log))
         .stderr(std::process::Stdio::from(err))
-        .creation_flags(DETACHED)
+        .creation_flags(DETACHED | NO_WINDOW)
         .spawn()
 }
 
@@ -129,12 +130,17 @@ pub fn serve_daemon() -> i32 {
         std::thread::spawn(move || watchdog(&cfg));
     }
     {
-        // Personne ne relit le drapeau d'arrêt : on le surveille ici, sinon /api/stop ne fait rien.
+        // Personne ne relit le drapeau d'arrêt : on le surveille ici.
+        // A l'arrêt, on rend d'abord la GPU a Strata (sinon ComfyUI reste et Strata ne revient pas).
         let cfg = cfg.clone();
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_millis(700));
             if stop_flag(&cfg).exists() {
-                log("arrêt demandé : le démon sort");
+                log("arrêt demandé : rendu de la GPU a Strata avant de sortir");
+                let _ = std::fs::remove_file(stop_flag(&cfg));
+                // Release synchrone : on attend qu'il se termine avant de mourir.
+                let result = crate::ops::release(&cfg);
+                log(&format!("release avant arrêt : {}", result.get("phase").and_then(serde_json::Value::as_str).unwrap_or("?")));
                 std::process::exit(0);
             }
         });

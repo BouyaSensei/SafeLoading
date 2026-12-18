@@ -110,7 +110,7 @@ async function post(p){
 }
 $('bA').onclick=async e=>{e.target.disabled=true;await post('/api/acquire');refresh();};
 $('bR').onclick=async e=>{e.target.disabled=true;await post('/api/release');refresh();};
-$('bS').onclick=async()=>{if(confirm('Arrêter SafeLoad ?'))await post('/api/stop');};
+$('bS').onclick=async e=>{if(!confirm('Arrêter SafeLoad ? (la GPU sera rendue à Strata)'))return;e.target.disabled=true;await post('/api/release');await post('/api/stop');};
 
 function stepHtml(s){
   const mark={pending:'○',running:'',done:'✓',failed:'✕',skipped:'—'}[s.state]||'';
