@@ -2,6 +2,8 @@
 //! Interface : http://127.0.0.1:8765/
 
 mod comfy;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 mod config;
 mod daemon;
 mod ops;
@@ -74,6 +76,7 @@ fn open_browser(cfg: &Config) {
     let url = format!("http://127.0.0.1:{}/", cfg.daemon_port);
     let _ = std::process::Command::new("cmd")
         .args(["/C", "start", "", &url])
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
         .spawn();
     println!("interface : {url}");
 }

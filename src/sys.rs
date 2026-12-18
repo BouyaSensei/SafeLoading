@@ -3,6 +3,8 @@
 //! fait retourner 0 et laisse tous les champs a zero.
 
 use serde::{Deserialize, Serialize};
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 
 #[cfg(windows)]
 mod win {
@@ -42,12 +44,15 @@ pub struct Ram {
     pub free_mib: u64,
 }
 
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 pub fn gpu() -> Option<Gpu> {
     let out = std::process::Command::new("nvidia-smi")
         .args([
             "--query-gpu=memory.total,memory.used,memory.free,utilization.gpu,temperature.gpu,power.draw,clocks.gr",
             "--format=csv,noheader,nounits",
         ])
+        .creation_flags(CREATE_NO_WINDOW)
         .output()
         .ok()?;
     if !out.status.success() {
