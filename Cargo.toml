@@ -1,8 +1,8 @@
 [package]
 name = "safeload"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2021"
-description = "SafeLoad : partage la GPU entre Strata et ComfyUI, avec feux rouge/vert, journal d'etapes et interface web"
+description = "SafeLoad : partage la GPU entre Strata, Basalt et ComfyUI, avec feux rouge/vert, journal d'etapes et interface web"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

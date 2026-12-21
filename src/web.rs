@@ -8,7 +8,7 @@
 pub const PAGE: &str = r#"<!doctype html>
 <html lang="fr" data-theme="dark"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SafeLoading — GPU Strata / ComfyUI</title>
+<title>SafeLoading — GPU Strata / Basalt / ComfyUI</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%2326a97a'/%3E%3C/svg%3E">
 <style>
 :root{
@@ -158,7 +158,7 @@ button.danger:hover:not(:disabled){border-color:var(--bad);background:var(--bad-
 <header>
   <div>
     <div class="word">Safe<em>Loading</em></div>
-    <div class="sub">partage de GPU entre Strata et ComfyUI</div>
+    <div class="sub">partage de GPU entre Strata, Basalt et ComfyUI</div>
   </div>
   <div class="top-r">
     <span class="live"><i></i>live · 1,5 s</span>
@@ -175,12 +175,14 @@ button.danger:hover:not(:disabled){border-color:var(--bad);background:var(--bad-
   <div class="err" id="err" hidden></div>
   <ul class="lamps">
     <li class="lamp"><i class="dot" id="ds"></i><b>Strata</b><small id="ms">—</small></li>
+    <li class="lamp"><i class="dot" id="db"></i><b>Basalt</b><small id="mb">—</small></li>
     <li class="lamp"><i class="dot" id="dc"></i><b>ComfyUI</b><small id="mc">—</small></li>
   </ul>
   <div class="actions">
     <button class="primary" id="bA">Acquire — images</button>
     <button id="bR">Release — texte</button>
-    <button class="danger" id="bK" title="Tue ComfyUI de force puis rend la GPU à Strata">⚠ Coupe ComfyUI</button>
+    <button id="bH" title="Charge ou recharge le modèle déclaré par Basalt">Hotload Basalt</button>
+    <button class="danger" id="bK" title="Tue ComfyUI de force puis rend la GPU au provider précédent">⚠ Coupe ComfyUI</button>
     <button class="danger" id="bS">Arrêter</button>
   </div>
 </section>
@@ -237,8 +239,9 @@ async function post(p){
 }
 $('bA').onclick=async e=>{e.target.disabled=true;await post('/api/acquire');refresh();};
 $('bR').onclick=async e=>{e.target.disabled=true;await post('/api/release');refresh();};
-$('bS').onclick=async e=>{if(!confirm('Arrêter SafeLoad ? (la GPU sera rendue à Strata)'))return;e.target.disabled=true;await post('/api/release');await post('/api/stop');};
-$('bK').onclick=async e=>{if(!confirm('Couper ComfyUI de force ? La GPU sera rendue à Strata juste après.'))return;e.target.disabled=true;const r=await post('/api/panic');await refresh();e.target.disabled=false;e.target.textContent=r.ok?'⚠ Coupe ComfyUI':'⚠ Échec — réessayer';};
+$('bH').onclick=async e=>{e.target.disabled=true;await post('/api/basalt/hotload');refresh();};
+$('bS').onclick=async e=>{if(!confirm('Arrêter SafeLoad ? (la GPU sera rendue au provider précédent)'))return;e.target.disabled=true;await post('/api/release');await post('/api/stop');};
+$('bK').onclick=async e=>{if(!confirm('Couper ComfyUI de force ? La GPU sera rendue au provider précédent.'))return;e.target.disabled=true;const r=await post('/api/panic');await refresh();e.target.disabled=false;e.target.textContent=r.ok?'⚠ Coupe ComfyUI':'⚠ Échec — réessayer';};
 
 function stepHtml(s){
   const mark={pending:'○',running:'',done:'✓',failed:'✕',skipped:'—'}[s.state]||'';
@@ -274,9 +277,11 @@ async function refresh(){
   let d;
   try{ d=await (await fetch('/api/state')).json(); }catch(e){ return; }
   $('ds').className='dot '+d.lights.strata;
+  $('db').className='dot '+(d.lights.basalt||'red');
   $('dc').className='dot '+d.lights.comfyui;
   $('ms').textContent=d.strata?.state?.reachable?((d.strata.state.instances||[])
       .map(i=>i.model).join(', ')||'aucun modèle chargé'):'invisible';
+  $('mb').textContent=d.basalt?.state?.reachable?((d.basalt.state.loaded?(d.basalt.state.model||'modèle chargé'):(d.basalt.state.loading?'chargement…':'aucun modèle chargé'))+(d.basalt.state.in_flight?' · '+d.basalt.state.in_flight+' req':'')):'invisible';
   $('mc').textContent=d.comfyui.alive?(d.comfyui.device||'répond')+' · pid '+(d.comfyui.pid||'—'):'arrêté';
   $('phase').textContent=d.phase_label;
   $('badge').className='badge c'+d.code;
@@ -303,14 +308,14 @@ async function refresh(){
 
   const run=d.run;
   $('steps').innerHTML=run?run.steps.map(stepHtml).join(''):
-    '<li><div class="empty"><b>Aucune séquence en cours</b><small>« Acquire — images » décharge Strata pour ComfyUI ; « Release — texte » rend la carte à Strata.</small></div></li>';
+    '<li><div class="empty"><b>Aucune séquence en cours</b><small>Acquire décharge les providers texte pour ComfyUI ; Release et Hotload Basalt rendent la carte au provider texte.</small></div></li>';
   if(run){const [done,total]=progress(run);$('bar').style.width=(total?done/total*100:0)+'%';}
   else $('bar').style.width='0';
 
   $('hist').innerHTML=(d.history||[]).map(r=>{
     const [done,total]=progress(r);
     return `<li><span class="${r.ok?'ok':'ko'}">${r.ok?'✓':'✕'}</span>
-      <span class="kind">${r.kind==='acquire'?'Acquire':'Release'}</span>
+      <span class="kind">${({acquire:'Acquire',release:'Release',hotload:'Hotload Basalt'})[r.kind]||r.kind}</span>
       <span class="meta">${hhmm(r.started)} · ${done}/${total} étapes · ${(r.finished-r.started)}s</span>
       ${r.error?`<span class="e">${esc(r.error)}</span>`:''}
       </li>`;}).join('')||'<li class="empty">Aucune séquence pour l\'instant</li>';
@@ -320,7 +325,7 @@ async function refresh(){
 
   $('clock').textContent=new Date().toLocaleTimeString('fr-FR');
   const busy=!!d.busy;
-  $('bA').disabled=busy;$('bR').disabled=busy;
+  $('bA').disabled=busy;$('bR').disabled=busy;$('bH').disabled=busy;
 }
 function progress(run){
   const total=run.steps.length;

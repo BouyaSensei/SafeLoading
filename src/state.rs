@@ -17,19 +17,38 @@ pub fn now() -> u64 {
         .unwrap_or(0)
 }
 
+/// Provider texte qui doit reprendre la GPU apres ComfyUI.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub enum Provider {
+    Strata,
+    Basalt,
+}
+
+impl Provider {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Provider::Strata => "Strata",
+            Provider::Basalt => "Basalt",
+        }
+    }
+}
+
 /// Ce que tient la GPU, et la lumiere de chaque cote.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
 pub enum Phase {
     /// Strata tient la GPU. Code 0.
     StrataGreen,
-    /// Dechargement de Strata en cours. Code 2.
+    /// Basalt tient la GPU. Code 3.
+    BasaltGreen,
+    /// Dechargement du provider texte en cours. Code 2.
     Unloading,
     /// ComfyUI demarre. Code 2.
     ComfyStarting,
     /// ComfyUI tient la GPU. Code 1.
     ComfyGreen,
-    /// Rechargement de Strata en cours. Code 2.
+    /// Rechargement du provider texte en cours. Code 2.
     Returning,
     /// Bloque, cause dans last_error. Code 9.
     Error,
@@ -39,6 +58,7 @@ impl Phase {
     pub fn code(&self) -> u8 {
         match self {
             Phase::StrataGreen => 0,
+            Phase::BasaltGreen => 3,
             Phase::ComfyGreen => 1,
             Phase::Unloading | Phase::ComfyStarting | Phase::Returning => 2,
             Phase::Error => 9,
@@ -48,28 +68,31 @@ impl Phase {
     pub fn label(&self) -> &'static str {
         match self {
             Phase::StrataGreen => "Strata tient la GPU",
-            Phase::Unloading => "Dechargement de Strata",
+            Phase::BasaltGreen => "Basalt tient la GPU",
+            Phase::Unloading => "Déchargement du provider texte",
             Phase::ComfyStarting => "Démarrage de ComfyUI",
             Phase::ComfyGreen => "ComfyUI tient la GPU",
-            Phase::Returning => "Retour de Strata",
+            Phase::Returning => "Rechargement du provider",
             Phase::Error => "Bloqué",
         }
     }
 
-    pub fn lights(&self) -> (&'static str, &'static str) {
+    pub fn lights(&self) -> [&'static str; 3] {
         match self {
-            Phase::StrataGreen => ("green", "red"),
-            Phase::Unloading => ("yellow", "red"),
-            Phase::ComfyStarting => ("red", "yellow"),
-            Phase::ComfyGreen => ("red", "green"),
-            Phase::Returning => ("yellow", "red"),
-            Phase::Error => ("red", "red"),
+            Phase::StrataGreen => ["green", "red", "red"],
+            Phase::BasaltGreen => ["red", "red", "green"],
+            Phase::Unloading => ["yellow", "yellow", "red"],
+            Phase::ComfyStarting => ["red", "red", "yellow"],
+            Phase::ComfyGreen => ["red", "green", "red"],
+            Phase::Returning => ["yellow", "yellow", "yellow"],
+            Phase::Error => ["red", "red", "red"],
         }
     }
 
     pub fn key(&self) -> &'static str {
         match self {
             Phase::StrataGreen => "strata_green",
+            Phase::BasaltGreen => "basalt_green",
             Phase::Unloading => "unloading",
             Phase::ComfyStarting => "comfy_starting",
             Phase::ComfyGreen => "comfy_green",
@@ -104,6 +127,7 @@ pub struct Step {
 pub enum RunKind {
     Acquire,
     Release,
+    Hotload,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -140,6 +164,10 @@ pub struct Saved {
     pub model: Option<String>,
     pub instance_id: Option<String>,
     pub strata_port: Option<u64>,
+    #[serde(default)]
+    pub basalt_model: Option<String>,
+    #[serde(default)]
+    pub return_provider: Option<Provider>,
     pub comfy_pid: Option<u32>,
     pub last_error: Option<String>,
     pub next_run_id: u64,
@@ -159,6 +187,8 @@ impl Default for Saved {
             model: None,
             instance_id: None,
             strata_port: None,
+            basalt_model: None,
+            return_provider: None,
             comfy_pid: None,
             last_error: None,
             next_run_id: 1,
@@ -177,10 +207,13 @@ pub struct Snapshot {
     pub code: u8,
     pub strata_light: &'static str,
     pub comfy_light: &'static str,
+    pub basalt_light: &'static str,
     pub since: u64,
     pub model: Option<String>,
     pub instance_id: Option<String>,
     pub strata_port: Option<u64>,
+    pub basalt_model: Option<String>,
+    pub return_provider: Option<Provider>,
     pub comfy_pid: Option<u32>,
     pub last_error: Option<String>,
     pub run: Option<Run>,
@@ -190,7 +223,7 @@ pub struct Snapshot {
 
 impl Snapshot {
     fn of(s: &Saved) -> Snapshot {
-        let (sl, cl) = s.phase.lights();
+        let [sl, cl, bl] = s.phase.lights();
         Snapshot {
             phase: s.phase,
             phase_key: s.phase.key(),
@@ -198,10 +231,13 @@ impl Snapshot {
             code: s.phase.code(),
             strata_light: sl,
             comfy_light: cl,
+            basalt_light: bl,
             since: s.since,
             model: s.model.clone(),
             instance_id: s.instance_id.clone(),
             strata_port: s.strata_port,
+            basalt_model: s.basalt_model.clone(),
+            return_provider: s.return_provider,
             comfy_pid: s.comfy_pid,
             last_error: s.last_error.clone(),
             run: s.run.clone(),

@@ -1,8 +1,8 @@
 //! Demon : HTTP, surveillant, reconcile. `serve` est son superviseur.
 
 use crate::config::Config;
-use crate::state::{self, Phase};
-use crate::{comfy, ops, server, strata, sys};
+use crate::state::{self, Phase, Provider};
+use crate::{basalt, comfy, ops, server, strata, sys};
 use std::io::Write;
 use std::net::TcpListener;
 use std::path::PathBuf;
@@ -131,12 +131,12 @@ pub fn serve_daemon() -> i32 {
     }
     {
         // Personne ne relit le drapeau d'arrêt : on le surveille ici.
-        // A l'arrêt, on rend d'abord la GPU a Strata (sinon ComfyUI reste et Strata ne revient pas).
+        // A l'arret, on rend d'abord la GPU au provider texte (sinon ComfyUI reste occupee).
         let cfg = cfg.clone();
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_millis(700));
             if stop_flag(&cfg).exists() {
-                log("arrêt demandé : rendu de la GPU a Strata avant de sortir");
+                log("arrêt demandé : rendu de la GPU au provider texte avant de sortir");
                 let _ = std::fs::remove_file(stop_flag(&cfg));
                 // Release synchrone : on attend qu'il se termine avant de mourir.
                 let result = crate::ops::release(&cfg);
@@ -165,16 +165,67 @@ fn reconcile(cfg: &Config) {
     let snap = st.snapshot();
     let comfy_alive = comfy::alive(&cfg.comfy_url);
     let strata_ready = strata::ready_instance(&cfg.strata_url).ok().flatten();
-    if matches!(snap.phase, Phase::ComfyGreen | Phase::ComfyStarting) && !comfy_alive {
-        st.apply(|s| s.comfy_pid = None);
-        st.event("reconciled", "au démarrage : ComfyUI ne répondait plus");
-        if strata_ready.is_some() {
-            st.apply(|s| { s.phase = Phase::StrataGreen; s.since = state::now(); });
-            st.event("reconciled_ok", "Strata était chargé → lumière verte Strata");
+    let basalt_loaded = basalt::loaded_model(cfg);
+    let stable = matches!(snap.phase,
+        Phase::StrataGreen | Phase::BasaltGreen | Phase::ComfyGreen |
+        Phase::ComfyStarting | Phase::Error);
+    if stable {
+        if comfy_alive {
+            if !matches!(snap.phase, Phase::ComfyGreen | Phase::ComfyStarting) {
+                let fallback = if basalt_loaded.is_some() { Provider::Basalt } else { Provider::Strata };
+                st.apply(|s| {
+                    s.phase = Phase::ComfyGreen;
+                    s.comfy_pid = comfy::pid_on_port(cfg.comfy_port);
+                    s.return_provider = s.return_provider.or(Some(fallback));
+                    s.last_error = None;
+                    s.since = state::now();
+                });
+                st.event("reconciled_ok", "au démarrage : ComfyUI était déjà actif → lumière verte ComfyUI");
+            }
         } else {
-            let m = "au démarrage : personne sur la GPU. Refais acquire, puis release.";
-            st.apply(|s| { s.phase = Phase::Error; s.last_error = Some(m.into()); });
-            st.event("reconciled_error", m);
+            if matches!(snap.phase, Phase::ComfyGreen | Phase::ComfyStarting) {
+                st.event("reconciled", "au démarrage : ComfyUI ne répondait plus");
+            }
+            st.apply(|s| s.comfy_pid = None);
+            let prefer_basalt = snap.phase == Phase::BasaltGreen
+                || snap.return_provider == Some(Provider::Basalt);
+            let actual = match (prefer_basalt, basalt_loaded.is_some(), strata_ready.is_some()) {
+                (true, true, _) => Some(Provider::Basalt),
+                (_, _, true) => Some(Provider::Strata),
+                (_, true, false) => Some(Provider::Basalt),
+                _ => None,
+            };
+            match actual {
+                Some(Provider::Basalt) => {
+                    let model = basalt_loaded.unwrap_or_default();
+                    st.apply(|s| {
+                        s.phase = Phase::BasaltGreen;
+                        s.return_provider = Some(Provider::Basalt);
+                        s.basalt_model = Some(model.clone());
+                        s.last_error = None;
+                        s.since = state::now();
+                    });
+                    st.event("reconciled_ok", &format!("Basalt ({model}) était chargé → lumière verte Basalt"));
+                }
+                Some(Provider::Strata) => {
+                    st.apply(|s| {
+                        s.phase = Phase::StrataGreen;
+                        s.return_provider = Some(Provider::Strata);
+                        s.last_error = None;
+                        s.since = state::now();
+                    });
+                    st.event("reconciled_ok", "Strata était chargé → lumière verte Strata");
+                }
+                None => {
+                    let m = "au démarrage : personne sur la GPU. Refais acquire, puis release.";
+                    st.apply(|s| {
+                        s.phase = Phase::Error;
+                        s.last_error = Some(m.into());
+                        s.since = state::now();
+                    });
+                    st.event("reconciled_error", m);
+                }
+            }
         }
     }
     if ops::BUSY.load(std::sync::atomic::Ordering::SeqCst) {
@@ -182,7 +233,7 @@ fn reconcile(cfg: &Config) {
     }
 }
 
-/// Surveille ComfyUI et Strata toutes les 5 s.
+/// Surveille ComfyUI, Strata et Basalt toutes les 5 s.
 pub fn watchdog(cfg: &Config) {
     loop {
         std::thread::sleep(Duration::from_secs(5));
@@ -212,9 +263,10 @@ pub fn watchdog(cfg: &Config) {
                     }
                 }
             }
-            Phase::StrataGreen => {
+            Phase::StrataGreen | Phase::BasaltGreen => {
                 if comfy::alive(&cfg.comfy_url) {
-                    st.event("comfy_unexpected", "ComfyUI tourne alors que Strata devrait tenir la GPU");
+                    let provider = if snap.phase == Phase::BasaltGreen { "Basalt" } else { "Strata" };
+                    st.event("comfy_unexpected", &format!("ComfyUI tourne alors que {provider} devrait tenir la GPU"));
                 }
             }
             _ => {}

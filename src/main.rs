@@ -1,6 +1,7 @@
-//! SafeLoad — partage la GPU entre Strata et ComfyUI.
+//! SafeLoad — partage la GPU entre Strata, Basalt et ComfyUI.
 //! Interface : http://127.0.0.1:8765/
 
+mod basalt;
 mod comfy;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -27,13 +28,14 @@ fn main() {
         "--daemon" => std::process::exit(daemon::serve_daemon()),
         "acquire" => api("POST", "/api/acquire", &cfg),
         "release" => api("POST", "/api/release", &cfg),
+        "hotload" => api("POST", "/api/basalt/hotload", &cfg),
         "stop" => api("POST", "/api/stop", &cfg),
         "status" => status(&cfg),
         "open" => open_browser(&cfg),
         "url" => println!("http://127.0.0.1:{}/", cfg.daemon_port),
         other => {
             eprintln!("commande inconnue : {other}");
-            eprintln!("usage : safeload serve|acquire|release|status|stop|open|url");
+            eprintln!("usage : safeload serve|acquire|release|hotload|status|stop|open|url");
             std::process::exit(2);
         }
     }
@@ -42,7 +44,7 @@ fn main() {
 fn api(method: &str, path: &str, cfg: &Config) {
     let url = format!("{}{path}", cfg.daemon_url());
     let resp = match method {
-        "POST" => ureq::post(&url).timeout(Duration::from_secs(cfg.strata_load_s + 120)).call(),
+        "POST" => ureq::post(&url).timeout(Duration::from_secs(cfg.strata_load_s.max(cfg.basalt_load_s) + 120)).call(),
         _ => ureq::get(&url).timeout(Duration::from_secs(30)).call(),
     };
     match resp {

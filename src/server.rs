@@ -2,7 +2,7 @@
 //! Le meme port porte les deux ; l'interface se met a jour en interrogant /api/state.
 
 use crate::state;
-use crate::{comfy, config::Config, daemon, ops, strata, sys, web};
+use crate::{basalt, comfy, config::Config, daemon, ops, strata, sys, web};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -60,6 +60,10 @@ fn route(method: &str, path: &str, _body: Value, cfg: &Config) -> (u16, &'static
             let v = ops::release(cfg);
             (if v["ok"].as_bool().unwrap_or(false) { 200 } else { 500 }, "application/json", v)
         }
+        ("POST", "/api/basalt/hotload") => {
+            let v = ops::hotload_basalt(cfg);
+            (if v["ok"].as_bool().unwrap_or(false) { 200 } else { 500 }, "application/json", v)
+        }
         ("POST", "/api/panic") => {
             let v = ops::panic_stop(cfg);
             (if v["ok"].as_bool().unwrap_or(false) { 200 } else { 500 }, "application/json", v)
@@ -73,18 +77,21 @@ fn route(method: &str, path: &str, _body: Value, cfg: &Config) -> (u16, &'static
     }
 }
 
-/// Tout ce que l'interface affiche : etat, mesures, et les deux moteurs.
+/// Tout ce que l'interface affiche : etat, mesures, et les trois moteurs.
 pub fn full_state(cfg: &Config) -> Value {
     let snap = state::store().snapshot();
     let strata_state = strata::summarize(&cfg.strata_url);
+    let basalt_state = basalt::summarize(cfg);
     let alive = comfy::alive(&cfg.comfy_url);
     json!({
         "phase": snap.phase_key,
         "phase_label": snap.phase_label,
         "code": snap.code,
-        "lights": { "strata": snap.strata_light, "comfyui": snap.comfy_light },
+        "lights": { "strata": snap.strata_light, "comfyui": snap.comfy_light, "basalt": snap.basalt_light },
         "since": snap.since,
         "model": snap.model,
+        "basalt_model": snap.basalt_model,
+        "return_provider": snap.return_provider,
         "last_error": snap.last_error,
         "run": snap.run,
         "history": snap.history,
@@ -92,6 +99,7 @@ pub fn full_state(cfg: &Config) -> Value {
         "gpu": sys::gpu(),
         "ram": sys::ram(),
         "strata": { "url": cfg.strata_url, "state": strata_state },
+        "basalt": { "url": cfg.basalt_url, "state": basalt_state },
         "comfyui": { "url": cfg.comfy_url, "alive": alive,
                      "device": alive.then(|| comfy::device(&cfg.comfy_url)).flatten(),
                      "pid": snap.comfy_pid },
